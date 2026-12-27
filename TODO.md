@@ -8,3 +8,4 @@
 * implement shell completion with 'click'
 * check minimal python version before installation
 * RPI overclocking guide: https://gist.github.com/MichaelBell/c413356f4c45bf9aef98cd23ceb83057
+* Automatic recognition of Pico Glitcher via `python3 -m serial.tools.list_ports`
