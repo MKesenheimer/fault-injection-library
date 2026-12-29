@@ -43,3 +43,4 @@ schematics/kicad/stm8s-target-v1.1/production
 *.bak
 schematics/fritzing/*.svg
 schematics/fritzing/*.png
+CLAUDE.md

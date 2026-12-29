@@ -14,20 +14,35 @@ import time
 
 from typing import Optional
 
-from findus.pyboard import Pyboard
+from findus.pyboard import Pyboard, PyboardError
 
-def connect(port: str, soft_reset: bool = False) -> Pyboard:
-    try:
-        pyb = Pyboard(port, wait=2)
-        pyb.enter_raw_repl(soft_reset=soft_reset)
-        return pyb
-    except Exception:
-        print("[-] Pico Glitcher could not be found. Aborting.")
-        print("[*] Troubleshooting:")
-        print("    - Do you have access to the tty-port? (Add your user to dialout).")
-        print("    - Is the MicroPython firmware installed on the Pico Glitcher?")
-        print("    - Alternatively, try `upload-ampy`. See the documentation.")
-        sys.exit(-1)
+def connect(port: str, soft_reset: bool = False, retries: int = 3) -> Pyboard:
+    """Connect to the raw REPL, retrying the complete connection handshake."""
+    attempts = max(1, retries)
+    last_error = None
+    for attempt in range(attempts):
+        pyb = None
+        try:
+            pyb = Pyboard(port, wait=2)
+            pyb.enter_raw_repl(soft_reset=soft_reset)
+            return pyb
+        except Exception as exc:
+            last_error = exc
+            if pyb is not None:
+                try:
+                    pyb.close()
+                except Exception:
+                    pass
+            if attempt + 1 < attempts:
+                time.sleep(1)
+
+    print("[-] Pico Glitcher could not be found. Aborting.")
+    print(f"    - Last error: {last_error}")
+    print("[*] Troubleshooting:")
+    print("    - Do you have access to the tty-port? (Add your user to dialout).")
+    print("    - Is the MicroPython firmware installed on the Pico Glitcher?")
+    print("    - Alternatively, try `upload-ampy`. See the documentation.")
+    sys.exit(-1)
 
 def list_remote_files(pyb: Pyboard) -> list[str]:
     return [
@@ -81,9 +96,20 @@ def upload_files_batch(files: list[str], port: str):
 def reset(port: str, wait_time: Optional[int] = 1):
     print("[+] Resetting Raspberry Pi Pico...")
     pyb = connect(port)
-    # Use no-follow execution because the board resets immediately.
-    pyb.exec_raw_no_follow("import machine\nmachine.reset()")
-    pyb.close()
+    try:
+        # The raw REPL acknowledges a command before executing it.  Give the
+        # host time to read that acknowledgement before USB disappears.
+        pyb.exec_raw_no_follow(
+            "import time, machine\ntime.sleep_ms(100)\nmachine.reset()"
+        )
+    except (PyboardError, OSError) as exc:
+        # Resetting can disconnect USB before the host reads the response.
+        print(f"[*] Could not confirm reset; the Pico may have disconnected: {exc}")
+    finally:
+        try:
+            pyb.close()
+        except Exception:
+            pass
     if wait_time:
         time.sleep(wait_time)
 

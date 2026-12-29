@@ -11,25 +11,49 @@ import subprocess
 import os
 import sys
 
-def upload(file:str, port:str):
+
+def run(command: list[str], capture: bool = False) -> bytes:
+    """Run an ampy command and stop if it fails."""
     try:
-        ret = subprocess.check_output(["ampy", "-p", port, "ls"])
-    except Exception as e:
-        print("[-] Pico Glitcher could not be found. Aborting.")
-        sys.exit(-1)
+        if capture:
+            return subprocess.check_output(command, stderr=subprocess.STDOUT)
+        subprocess.check_call(command)
+        return b""
+    except subprocess.CalledProcessError as exc:
+        if exc.output:
+            output = exc.output.decode(errors="replace")
+            print(output, end="" if output.endswith("\n") else "\n")
+        print(f"[-] Command failed with exit code {exc.returncode}: {' '.join(command)}")
+        sys.exit(exc.returncode or 1)
+    except OSError as exc:
+        print(f"[-] Could not execute {' '.join(command)}: {exc}")
+        sys.exit(1)
+
+
+def upload(file: str, port: str):
+    ret = run(["ampy", "-p", port, "ls"], capture=True)
     filename = os.path.basename(file)
     if filename.encode() in ret:
         print(f"[+] Deleting {filename}...")
-        subprocess.call(["ampy", "-p", port, "rm", filename])
+        run(["ampy", "-p", port, "rm", filename])
 
     # upload the new script
     print(f"[+] Uploading {file}...")
-    subprocess.call(["ampy", "-p", port, "put", file])
+    run(["ampy", "-p", port, "put", file])
 
-def reset(port:str):
+
+def reset(port: str):
     # resetting
     print("[+] Resetting Raspberry Pi Pico...")
-    subprocess.call(["ampy", "-p", port, "reset"])
+    try:
+        subprocess.check_call(["ampy", "-p", port, "reset"])
+    except subprocess.CalledProcessError as exc:
+        # The board can disconnect before ampy receives its final response.
+        print(f"[*] ampy reset returned {exc.returncode}; continuing if the Pico disconnected")
+    except OSError as exc:
+        print(f"[-] Could not execute ampy reset: {exc}")
+        sys.exit(1)
+
 
 def main(argv=sys.argv):
     parser = argparse.ArgumentParser(
@@ -45,24 +69,20 @@ def main(argv=sys.argv):
     # reset before tasks to have a well defined state
     reset(args.port)
 
-    try:
-        ret = subprocess.check_output(["ampy", "-p", args.port, "ls"])
-    except Exception as _:
-        print("[-] Pico Glitcher could not be found. Aborting.")
-        sys.exit(-1)
+    ret = run(["ampy", "-p", args.port, "ls"], capture=True)
     if args.delete_all:
         print("[+] Deleting all files...")
         for filename in ret.decode().split():
-            subprocess.call(["ampy", "-p", args.port, "rm", filename[1:]])
+            run(["ampy", "-p", args.port, "rm", filename[1:]])
 
     if args.delete:
         filename = os.path.basename(args.delete)
         if filename.encode() in ret:
             print(f"[+] Deleting {filename}...")
-            subprocess.call(["ampy", "-p", args.port, "rm", filename])
+            run(["ampy", "-p", args.port, "rm", filename])
 
     if args.file is not None:
-        upload(args.files, args.port)
+        upload(args.file, args.port)
         reset(args.port)
 
     if args.files is not None:
@@ -72,7 +92,8 @@ def main(argv=sys.argv):
 
     # what is on the Raspberry Pi Pico?
     print("[+] Content of the Raspberry Pi Pico:")
-    subprocess.call(["ampy", "-p", args.port, "ls"])
+    run(["ampy", "-p", args.port, "ls"])
+
 
 if __name__ == "__main__":
     main()

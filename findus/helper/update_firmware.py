@@ -46,15 +46,8 @@ def main(argv=sys.argv):
     # reset before tasks to have a well defined state
     upload.reset(args.port)
 
-    pyb = upload.connect(args.port)
-    remote_files = upload.list_remote_files(pyb)
-
-    print("[+] Deleting all files...")
-    upload.delete_files(pyb, remote_files)
-
-    pyb.exit_raw_repl()
-    pyb.close()
-
+    # Replace only the files belonging to this firmware.  Deleting every
+    # remote file first can leave the Pico unusable if an upload fails.
     upload.upload_files_batch(files, args.port)
     upload.reset(args.port)
 
